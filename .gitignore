@@ -11,3 +11,4 @@ plugin/@zip.js/zip.js/dist/zip-no-worker.min.js
 /plugin/@zip.js/
 docs/AI_CHANGELOG.md
 .devenv/
+.codex/*
