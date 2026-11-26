@@ -1,5 +1,8 @@
 # Site investigation
 
+For manual recording with codegen, network capture, and a shared LLM browser
+session, see [Playwright exploration](../playwright-exploration.md).
+
 `just build` is the validation command. Use browser tooling for investigation
 when the user requests it or the task needs site information unavailable from
 existing sources. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) when reporting

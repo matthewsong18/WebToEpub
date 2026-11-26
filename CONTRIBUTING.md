@@ -1,5 +1,5 @@
 ## Pull Request Check List
-* Does `just build` pass? It runs `nix build`, whose build phase runs `npm run lint`. That command packages the Chrome ZIP and Firefox XPI, runs ESLint, and checks serialized class functions used in injected code. Artifacts are under `result/`.
+* Does `just build` pass? It runs `nix build`, whose extension build phase runs `npm run lint`. That command packages the Chrome ZIP and Firefox XPI, runs ESLint, and checks serialized class functions used in injected code. Artifacts are under `result/`. On Linux it also builds the Playwright launchers under `result-1/` and `result-2/`, checking shell and exploration-script syntax without launching a browser.
 * Report build/lint results as build/lint results. Chapter downloading is verified only when the user supplies manual confirmation.
 * If you've added new behavior, 
     * Can a user turn it off?  

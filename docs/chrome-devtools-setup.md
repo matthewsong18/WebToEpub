@@ -1,5 +1,9 @@
 # Set up a local agent browser with Chrome DevTools MCP
 
+For manual codegen, network recording, and LLM control of the same browser, use
+[Playwright exploration](playwright-exploration.md). The workflow below retains
+the separate agent-owned browser.
+
 For optional site investigation. Parser validation uses only `just build`;
 see [CONTRIBUTING.md](../CONTRIBUTING.md). For sites that detect DevTools,
 follow [site investigation](parsers/site-investigation.md) before connecting.

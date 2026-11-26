@@ -5,6 +5,7 @@ eslint/index.csv
 node_modules
 plugin/@zip.js/zip.js/dist/zip-no-worker.min.js
 /result
+/result-*
 .idea
 .vscode
 /plugin/dompurify/

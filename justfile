@@ -1,7 +1,7 @@
 # https://just.systems
 
 build:
-    nix build
+    nix build .#default {{ if os() == "linux" { ".#explore .#playwright" } else { "" } }}
 
 remote machine:
     ssh {{ machine }} 'cd ~/Projects/WebToEpub && just build'
