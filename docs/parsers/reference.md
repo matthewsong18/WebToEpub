@@ -2,6 +2,86 @@
 
 Read this when creating or modifying a parser. Source implementations are authoritative for API details.
 
+## Parser selection
+
+Automatic selection checks these registrations in order:
+
+1. `register(hostname, factory)` matches the normalized hostname, including removal of a leading `www`.
+2. `registerUrlRule(test, factory)` uses the first registered rule whose URL test is truthy.
+3. `registerRule(test, factory)` evaluates URL-and-DOM tests and chooses the highest positive confidence. Boolean results act as 0 or 1. The first registered rule wins a tie.
+4. If no rule matches, selection falls back to `DefaultParser`.
+
+An exact hostname registration takes precedence over URL and DOM rules. Use a URL rule when only some paths on an otherwise unregistered host need this parser. See `plugin/js/ParserFactory.js` for normalization and web-archive handling.
+
+## Base parser lifecycle
+
+The framework selects and constructs a parser for the initial page, applies reader preferences, then follows this sequence:
+
+1. Await `loadEpubMetaInfo(dom)` for metadata that needs asynchronous requests.
+2. Run synchronous metadata extraction through `getEpubMetaInfo`, then populate the UI, including `findCoverImageUrl(dom)`.
+3. Call `onLoadFirstPage`, which collects `getChapterUrls(dom, chapterUrlsUI)` and builds the chapter selection list.
+4. After the reader clicks Pack EPUB, call `onStartCollecting()` synchronously, then await `fetchContent()`.
+5. For each selected chapter, wait for `rateLimitDelay()`, await `fetchChapter(url)`, and run `preprocessRawDom` on the returned document. The base parser then removes unused elements, calls `findContent`, checks that content exists, and collects images.
+6. During chapter conversion, call `findContent` again, then `customRawDomToContentStep`. Decode Cloudflare email links, remove next/previous links if enabled, run `removeUnwantedElementsFromContentElement`, replace WordPress spacers, and add the heading from `findChapterTitle`. Further standard cleanup prepares the result for XHTML conversion.
+
+`getInformationEpubItemChildNodes` selects elements from the initial page. The framework sanitizes copies and passes each copy to `cleanInformationNode` when building the information page. Both hooks also run during initial metadata extraction if the default `extractDescription` uses those elements. Keep these hooks safe to call more than once.
+
+This is the base implementation's sequence. Parsers that override collection methods such as `fetchContent` can implement a different flow. Keep chapter fetching sequential. `onStartCollecting` receives no arguments, so use `this.userPreferences` for current settings and `this.state.webPages` for the chapter records.
+
+Choose the DOM hook according to when the change is needed:
+
+| Need | Hook |
+| --- | --- |
+| Restructure the fetched page before selecting content or discovering images | `preprocessRawDom` |
+| Transform selected content during conversion using the chapter record or surrounding page | `customRawDomToContentStep` |
+| Remove unwanted elements inside the story container while retaining standard cleanup | `removeUnwantedElementsFromContentElement`, calling `super` |
+| Clean a sanitized copy for the information page or default description | `cleanInformationNode` |
+
+## TOC pagination
+
+Choose one pagination strategy for a given chapter list:
+
+- `walkTocPages(dom, chaptersFromDom, nextTocPageUrl, chapterUrlsUI)` follows next-page URLs. The synchronous `chaptersFromDom(pageDom)` callback returns that page's chapter entries. After extracting each page, the synchronous `nextTocPageUrl(pageDom, allChapters, latestPartial)` callback returns the next URL or `null` to stop. On the first call, both chapter arrays contain the initial page's entries.
+- `getChaptersFromAllTocPages(chapters, extractPartialChapterList, urlsOfTocPages, chapterUrlsUI, wrapOptions)` starts with entries already extracted from the initial page. Supply only the remaining TOC URLs, in reading order. For each fetched page, the synchronous `extractPartialChapterList(pageDom)` returns its entries. Optional `wrapOptions` are passed to `HttpClient.wrapFetch`.
+- `getChapterUrlsFromMultipleTocPages(dom, extractPartialChapterList, getUrlsOfTocPages, chapterUrlsUI)` is a convenience wrapper for the known-URL approach. Both callbacks run synchronously on the initial page. `getUrlsOfTocPages(dom)` must exclude that initial page.
+
+These helpers fetch additional pages sequentially and call `rateLimitDelay()` before each request. They report each newly extracted batch with `chapterUrlsUI.showTocProgress(partialList)`, rather than repeatedly reporting the accumulated list. They return the combined entries in extraction order. Custom API pagination should follow the same delay and progress conventions.
+
+Base chapter downloads also use `rateLimitDelay()`. It uses the greater of `minimumThrottle` and the reader's manual delay, unless the reader explicitly enables the minimum-delay override. Additional requests made by custom parser code need their own calls to `rateLimitDelay()`.
+
+## Custom errors and retries
+
+Pass `{ parser: this }` as wrap options to `HttpClient.wrapFetch` to enable `isCustomError` and `setCustomErrorResponse`. Wrap options configure the HTTP wrapper, including its parser and error handler. Native fetch settings such as method, headers, or body belong in `wrapOptions.fetchOptions`.
+
+For `HttpClient.fetchJson`, pass native fetch options and `parser: this` together in the second argument. The helper moves the parser into wrap options before fetching. Its checked response exposes `json` rather than `responseXML`.
+
+`isCustomError(checkedResponse)` detects site-specific failures in successful HTTP responses. When it returns true, `setCustomErrorResponse(url, wrapOptions, checkedResponse)` must return an object containing `url`, `wrapOptions`, and `response: { url, status }`, with an optional `errorMessage`. Return a complete error object from the override. The base method contains illustrative assignments but returns an empty object, so it does not supply usable error details for a custom detector.
+
+The synthetic response enters the same `FetchErrorHandler` as an HTTP failure:
+
+- Status `403` retries once after one second, then offers the reader a retry prompt with the response URL available for opening the challenge page.
+- Status `999` uses `response.retryDelay` for automatic retries without a prompt. Delays are in seconds and consumed from the end of the array. For example, `[20, 10, 5]` waits 5, then 10, then 20 seconds.
+- Other statuses follow `FetchErrorHandler.getAutomaticRetryBehaviourForStatus` in `plugin/js/HttpClient.js`. A `retryDelay` field on the response does not override every status's policy.
+
+Returning a synthetic status routes the failure into retry handling. It does not itself solve the site's challenge.
+
+## Tab loading
+
+Use `ChapterTabLoader` when the chapter requires client-side rendering and a normal HTML fetch or direct API does not provide its content. [LunarxParser](../../plugin/js/parsers/LunarxParser.js) is the current example of using this class, including waiting for a content selector and constructing a document for the normal parser pipeline.
+
+Create `this.tabLoader = new ChapterTabLoader()` in the constructor. Call `openChapterInTab(new URL(url), options)` from `fetchChapter`. It returns a `Promise<Document>` containing the captured HTML. The options are:
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `delayMs` | `1000` | Delay before capture, in milliseconds |
+| `timeoutMs` | `5000` | Total capture timeout, in milliseconds |
+| `makeTabActive` | `false` | Select the opened tab |
+| `customCaptureScript` | `{}` | Supply an injected `script` arrow function and optional `args` object |
+
+Injected scripts must be self-contained and return captured HTML as a string or promise of a string. Pass values explicitly through `args`. The loader selects the browser adapter for Chromium or Firefox. Read [browser compatibility](browser-compatibility.md) before changing injected scripts or tab capture.
+
+For a document containing only the desired story HTML, call `Parser.makeEmptyDocForContent(url)`. It returns `{ dom, content }`, sets the document's base URL, and creates the story wrapper. Sanitize extracted HTML, move its nodes into `content`, then return `dom`. Implement `findContent` with `Parser.findConstructedContent(dom)` to locate that wrapper.
+
 ## Core APIs
 
 Before implementing or modifying a parser, study these three core files. They provide the complete foundation and utility toolset for WebToEpub:
