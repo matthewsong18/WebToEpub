@@ -8,8 +8,9 @@ The source manifest in `plugin/manifest.json` uses Manifest V3. The packager's
 For script injection, Chromium's MV3 package uses `scripting.executeScript()`
 with `target`, `func`, and `args`. Its first frame result contains a `result` field.
 The Firefox MV2 package uses `tabs.executeScript(tabId, { code, runAt })` and
-returns an array of frame values directly. See `LunarxParser.readChapterSnapshot()`
-and `FenrirealmParser.readChapterTab()` for existing handling of these differences.
+returns an array of frame values directly. `ChapterTabLoader` selects the matching
+adapter in `plugin/js/ChapterTabBrowserAdapters.js` to handle these differences.
+See `LunarxParser.fetchChapter()` for the current example of using the loader.
 
 A function serialized into a parenthesized expression must have expression-valid
 syntax. An arrow-function field serializes as `(selector) => { ... }`. An ordinary
