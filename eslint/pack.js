@@ -141,16 +141,15 @@ var getLocaleFilesNames = function() {
     });
 };
 
-var addPopupHtmlToZip = function(zip) {
-    return readFilePromise("../plugin/popup.html")
-        .then(function(data) {
-            let htmlAsString = data.toString()
-                .replace(/\r\n?/g, "\n")
-                .split("\n")
-                .filter(s => !s.includes("/experimental/"))
-                .join("\n");
-            zip.add("popup.html", new zipjs.TextReader(htmlAsString));
-        });
+var addHtmlPageToZip = async function(zip, page) {
+    const data = await readFilePromise("../plugin/" + page);
+    const html = data.toString()
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .filter(s => !s.includes("/experimental/"))
+        .join("\n");
+    await zip.add(page, new zipjs.TextReader(html));
+    return extractFileListFromHtml(html).filter(Boolean);
 };
 
 var addBinaryFileToZip = function(zip, fileName, nameInZip) {
@@ -170,7 +169,12 @@ var addCssFileToZip = function(zip, fileName) {
     return addBinaryFileToZip(zip, "../plugin/" + dest, dest);
 };
 
-var packNonManifestExtensionFiles = function(zip, packedFileName) {
+var packNonManifestExtensionFiles = function(zip, packedFileName, backgroundPage) {
+    const pages = ["popup.html"];
+    if (backgroundPage) {
+        pages.push(backgroundPage);
+    }
+
     return addBinaryFileToZip(zip, "../plugin/book128.png", "book128.png")
         .then(function() {
             return addImageFileToZip(zip, "ChapterStateDownloading.svg");
@@ -190,17 +194,12 @@ var packNonManifestExtensionFiles = function(zip, packedFileName) {
             return addCssFileToZip(zip, "alwaysDark.css");
         }).then(function() {
             return addCssFileToZip(zip, "autoDark.css");
-        }).then(function() {
-            return getFileList("../plugin/popup.html");
-        }).then(function(fileList) {
-            return getLocaleFilesNames().then(function(localeNames) {
-                return ["js/ContentScript.js"].concat(localeNames)
-                    .concat(fileList.filter(n => !n.includes("/experimental/")));
-            });
+        }).then(async function() {
+            const pageScripts = await Promise.all(pages.map(page => addHtmlPageToZip(zip, page)));
+            const localeNames = await getLocaleFilesNames();
+            return [...new Set(["js/ContentScript.js", ...localeNames, ...pageScripts.flat()])];
         }).then(function(fileList) {
             return addFilesToZip(zip, fileList);
-        }).then(function() {
-            return addPopupHtmlToZip(zip);
         }).then(function() {
             return writeZipToDisk(zip, packedFileName);
         }).then(function() {
@@ -244,7 +243,7 @@ var packExtension = function(manifest, fileExtension) {
     let zipFileWriter = new zipjs.BlobWriter("application/epub+zip");
     let zipWriter = new zipjs.ZipWriter(zipFileWriter, {useWebWorkers: false,compressionMethod: 8, extendedTimestamp: false});
     zipWriter.add("manifest.json", new zipjs.TextReader(JSON.stringify(manifest)));
-    return packNonManifestExtensionFiles(zipWriter, "WebToEpub" + manifest.version + fileExtension);
+    return packNonManifestExtensionFiles(zipWriter, "WebToEpub" + manifest.version + fileExtension, manifest.background?.page);
 };
 
 // pack the extensions for Chrome and firefox
