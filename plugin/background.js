@@ -18,11 +18,9 @@ browser.runtime.onMessageExternal.addListener((message, sender) => {
             }));
         }
         case "getChapter": {
-            return getChapter(message.chapterUrl, message.tocUrl).then(
-                (chapterContent) => ({
-                    content: chapterContent,
-                }),
-            );
+            return getChapter(message.url).then((chapterContent) => ({
+                content: chapterContent,
+            }));
         }
         default:
             return Promise.reject("Unrecognized operation");
@@ -48,13 +46,13 @@ async function initializeSeriesParser(tocUrl) {
     util.setBaseTag(tocUrl, dom);
     parser.state.firstPageDom = dom;
     parser.state.chapterListUrl = tocUrl;
-    await parser.loadEpubMetaInfo(dom);
 
     return { parser, dom };
 }
 
 async function getChapters(tocUrl) {
     const { parser, dom } = await initializeSeriesParser(tocUrl);
+    await parser.loadEpubMetaInfo(dom);
     const metaData = parser.getEpubMetaInfo(dom, true);
 
     const discovered = await parser.getChapterUrls(dom, {
@@ -68,8 +66,8 @@ async function getChapters(tocUrl) {
     return { metaData, chapters };
 }
 
-async function getChapter(chapterUrl, tocUrl) {
-    const { parser } = await initializeSeriesParser(tocUrl);
+async function getChapter(chapterUrl) {
+    const { parser } = await initializeSeriesParser(chapterUrl);
     const chapterDom = await parser.fetchChapter(chapterUrl);
 
     parser.preprocessRawDom(chapterDom);
