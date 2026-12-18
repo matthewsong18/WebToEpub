@@ -16,6 +16,7 @@ browser.runtime.onMessageExternal.addListener((message, sender) => {
             return getChapters(message.url).then((results) => ({
                 metaData: results.metaData,
                 chapters: results.chapters,
+                rateLimitMs: results.rateLimitMs,
             }));
         }
         case "getChapter": {
@@ -71,7 +72,7 @@ async function initializeSeriesParser(tocUrl) {
 }
 
 async function getChapters(tocUrl) {
-    const { parser, dom } = await getSeriesParser(tocUrl);
+    const { parser, dom } = await getSeriesParser(tocUrl, { refresh: true });
     await parser.loadEpubMetaInfo(dom);
     const metaData = parser.getEpubMetaInfo(dom, true);
 
@@ -83,7 +84,9 @@ async function getChapters(tocUrl) {
         title: chapter.title?.trim(),
     }));
 
-    return { metaData, chapters };
+    const rateLimitMs = parser.minimumThrottle;
+
+    return { metaData, chapters, rateLimitMs };
 }
 
 async function getChapter(chapterUrl, tocUrl) {
